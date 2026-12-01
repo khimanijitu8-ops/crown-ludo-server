@@ -5,9 +5,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.userRepository = exports.UserRepository = void 0;
 const db_1 = require("../db");
+const config_1 = require("../../config");
 const crypto_1 = __importDefault(require("crypto"));
 class UserRepository {
+    ensurePersistenceReady() {
+        if (config_1.config.isProduction && db_1.db.getIsFallback()) {
+            throw new Error('DATABASE_UNAVAILABLE: Cannot perform user repository operations in production with in-memory fallback.');
+        }
+    }
     async findById(id) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             return db_1.db.memoryUsers.get(id) || null;
         }
@@ -15,6 +22,7 @@ class UserRepository {
         return res.rows[0] || null;
     }
     async findByUsername(username) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             for (const user of db_1.db.memoryUsers.values()) {
                 if (user.username.toLowerCase() === username.toLowerCase())
@@ -26,6 +34,7 @@ class UserRepository {
         return res.rows[0] || null;
     }
     async findByEmail(email) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             for (const user of db_1.db.memoryUsers.values()) {
                 if (user.email && user.email.toLowerCase() === email.toLowerCase())
@@ -37,6 +46,7 @@ class UserRepository {
         return res.rows[0] || null;
     }
     async create(data) {
+        this.ensurePersistenceReady();
         const id = data.id || `u_${Date.now()}_${crypto_1.default.randomBytes(4).toString('hex')}`;
         const user = {
             id,
@@ -58,6 +68,7 @@ class UserRepository {
         return res.rows[0];
     }
     async updateStatus(id, status) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             const u = db_1.db.memoryUsers.get(id);
             if (u) {

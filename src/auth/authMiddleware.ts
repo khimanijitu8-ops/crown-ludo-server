@@ -41,8 +41,17 @@ export function expressAuthMiddleware(req: AuthenticatedRequest, res: Response, 
 }
 
 export function adminAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
-  const apiKey = req.headers['x-admin-key'] || req.query.adminKey;
-  if (!apiKey || apiKey !== config.adminApiKey) {
+  // Reject query-string credentials explicitly to prevent credential leakage into server access logs
+  if (req.query.adminKey !== undefined) {
+    res.status(400).json({
+      error: 'INVALID_CREDENTIAL_TRANSPORT',
+      message: 'Admin API key must be provided via x-admin-key header, not query parameters.',
+    });
+    return;
+  }
+
+  const apiKey = req.headers['x-admin-key'];
+  if (!apiKey || typeof apiKey !== 'string' || !JwtService.timingSafeEqual(apiKey, config.adminApiKey)) {
     res.status(403).json({ error: 'FORBIDDEN', message: 'Valid admin key required' });
     return;
   }

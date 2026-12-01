@@ -5,9 +5,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.matchRepository = exports.MatchRepository = void 0;
 const db_1 = require("../db");
+const config_1 = require("../../config");
 const crypto_1 = __importDefault(require("crypto"));
 class MatchRepository {
+    ensurePersistenceReady() {
+        if (config_1.config.isProduction && db_1.db.getIsFallback()) {
+            throw new Error('DATABASE_UNAVAILABLE: Cannot perform match repository operations in production with in-memory fallback.');
+        }
+    }
     async createRoom(data) {
+        this.ensurePersistenceReady();
         const id = data.id || `rm_${Date.now()}_${crypto_1.default.randomBytes(3).toString('hex')}`;
         const room = {
             id,
@@ -29,6 +36,7 @@ class MatchRepository {
         return res.rows[0];
     }
     async updateRoomStatus(roomId, status) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             const room = db_1.db.memoryRooms.get(roomId);
             if (room) {
@@ -42,6 +50,7 @@ class MatchRepository {
         await db_1.db.query('UPDATE game_rooms SET status = $1, closed_at = CASE WHEN $1 IN (\'COMPLETED\', \'ABANDONED\') THEN NOW() ELSE closed_at END WHERE id = $2', [status, roomId]);
     }
     async createMatch(data) {
+        this.ensurePersistenceReady();
         const id = data.id || `match_${Date.now()}_${crypto_1.default.randomBytes(4).toString('hex')}`;
         const match = {
             id,
@@ -68,6 +77,7 @@ class MatchRepository {
         return res.rows[0];
     }
     async completeMatch(data) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             const match = db_1.db.memoryMatches.get(data.match_id);
             if (match) {
@@ -100,6 +110,7 @@ class MatchRepository {
         }
     }
     async getPlayerMatches(userId, limit = 20) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             return Array.from(db_1.db.memoryMatches.values()).slice(-limit);
         }

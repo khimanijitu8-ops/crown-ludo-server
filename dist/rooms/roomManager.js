@@ -8,10 +8,10 @@ const crypto_1 = __importDefault(require("crypto"));
 const room_1 = require("./room");
 const config_1 = require("../config");
 class RoomManager {
-    rooms = new Map();
-    ipConnections = new Map();
-    sweepInterval = null;
     constructor() {
+        this.rooms = new Map();
+        this.ipConnections = new Map();
+        this.sweepInterval = null;
         this.sweepInterval = setInterval(() => {
             this.sweepInactiveRooms();
         }, config_1.config.cleanupSweepIntervalMs);

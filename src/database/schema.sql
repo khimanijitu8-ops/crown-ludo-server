@@ -164,3 +164,148 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+
+-- ==============================================================================
+-- 12. ROW LEVEL SECURITY (RLS) & ACCESS CONTROL POLICIES (RLS-01 Hardening)
+-- ==============================================================================
+
+-- Enable Row Level Security across all 11 tables
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE player_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE player_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE game_rooms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE game_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_players ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE player_statistics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leaderboards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rewards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------------------
+-- A. USERS POLICIES (Identity Isolation)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Users can view own record" ON users;
+CREATE POLICY "Users can view own record" ON users
+    FOR SELECT USING (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Users can update own record" ON users;
+CREATE POLICY "Users can update own record" ON users
+    FOR UPDATE USING (auth.uid() = id);
+
+-- ------------------------------------------------------------------------------
+-- B. PLAYER PROFILES POLICIES (Owner Full Access + Public Sanitized View - SEC-01 Hardened)
+-- ------------------------------------------------------------------------------
+-- 1. Table Security: Full profile (including private coins, xp, country_code) is strictly private to owner
+REVOKE ALL ON TABLE player_profiles FROM PUBLIC, anon, authenticated;
+REVOKE ALL (user_id, display_name, avatar_id, avatar_emoji, level, xp, coins, country_code, created_at, updated_at)
+ON TABLE player_profiles FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE player_profiles TO authenticated;
+GRANT INSERT (user_id, display_name, avatar_id, avatar_emoji, country_code) ON TABLE player_profiles TO authenticated;
+GRANT UPDATE (display_name, avatar_id, avatar_emoji, country_code, updated_at) ON TABLE player_profiles TO authenticated;
+GRANT ALL ON TABLE player_profiles TO service_role;
+GRANT ALL ON TABLE player_profiles TO postgres;
+
+DROP POLICY IF EXISTS "Allow public read of player profiles" ON player_profiles;
+DROP POLICY IF EXISTS "Users can view own player profile" ON player_profiles;
+CREATE POLICY "Users can view own player profile" ON player_profiles
+    FOR SELECT TO authenticated USING ((auth.uid())::text = user_id);
+
+DROP POLICY IF EXISTS "Users can update own player profile" ON player_profiles;
+CREATE POLICY "Users can update own player profile" ON player_profiles
+    FOR UPDATE TO authenticated USING ((auth.uid())::text = user_id) WITH CHECK ((auth.uid())::text = user_id);
+
+DROP POLICY IF EXISTS "Users can insert own player profile" ON player_profiles;
+CREATE POLICY "Users can insert own player profile" ON player_profiles
+    FOR INSERT TO authenticated WITH CHECK ((auth.uid())::text = user_id);
+
+-- 2. Sanitized Public Profile View: Exposes strictly non-sensitive identity columns for matchmaking & leaderboards
+CREATE OR REPLACE VIEW public_profiles AS
+SELECT 
+    user_id,
+    display_name,
+    avatar_id,
+    avatar_emoji,
+    level
+FROM player_profiles;
+
+GRANT SELECT ON public_profiles TO anon, authenticated;
+
+-- ------------------------------------------------------------------------------
+-- C. PLAYER SESSIONS POLICIES (Strict Owner Access)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Users can view own active sessions" ON player_sessions;
+CREATE POLICY "Users can view own active sessions" ON player_sessions
+    FOR SELECT USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert own session" ON player_sessions;
+CREATE POLICY "Users can insert own session" ON player_sessions
+    FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update own session" ON player_sessions;
+CREATE POLICY "Users can update own session" ON player_sessions
+    FOR UPDATE USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete own session" ON player_sessions;
+CREATE POLICY "Users can delete own session" ON player_sessions
+    FOR DELETE USING (auth.uid() = user_id);
+
+-- ------------------------------------------------------------------------------
+-- D. GAME ROOMS POLICIES (Public or Host Read; Mutations Server-Authoritative)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Allow read of public or host game rooms" ON game_rooms;
+CREATE POLICY "Allow read of public or host game rooms" ON game_rooms
+    FOR SELECT USING (is_private = false OR host_user_id = auth.uid());
+
+-- ------------------------------------------------------------------------------
+-- E. GAME MATCHES & MATCH PLAYERS POLICIES (Participant Read; Mutations Server-Only)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Players can view matches they participated in" ON game_matches;
+CREATE POLICY "Players can view matches they participated in" ON game_matches
+    FOR SELECT USING (
+        id IN (SELECT match_id FROM match_players WHERE user_id = auth.uid())
+    );
+
+DROP POLICY IF EXISTS "Players can view match participants" ON match_players;
+CREATE POLICY "Players can view match participants" ON match_players
+    FOR SELECT USING (
+        match_id IN (SELECT match_id FROM match_players mp_sub WHERE mp_sub.user_id = auth.uid())
+    );
+
+-- ------------------------------------------------------------------------------
+-- F. MATCH RESULTS POLICIES (Public Read; Mutations Server-Only)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Allow public read on completed match results" ON match_results;
+CREATE POLICY "Allow public read on completed match results" ON match_results
+    FOR SELECT USING (true);
+
+-- ------------------------------------------------------------------------------
+-- G. PLAYER STATISTICS POLICIES (Public Read; Mutations Server-Only)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Allow public read of player statistics" ON player_statistics;
+CREATE POLICY "Allow public read of player statistics" ON player_statistics
+    FOR SELECT USING (true);
+
+-- ------------------------------------------------------------------------------
+-- H. LEADERBOARDS POLICIES (Public Read; Mutations Server-Only)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Allow public read on leaderboards" ON leaderboards;
+CREATE POLICY "Allow public read on leaderboards" ON leaderboards
+    FOR SELECT USING (true);
+
+-- ------------------------------------------------------------------------------
+-- I. REWARDS POLICIES (Owner Read; Grants Server-Only)
+-- ------------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Users can view own rewards" ON rewards;
+CREATE POLICY "Users can view own rewards" ON rewards
+    FOR SELECT USING (auth.uid() = user_id);
+
+-- ------------------------------------------------------------------------------
+-- J. AUDIT LOGS & SERVER-ONLY RESTRICTIONS (Strict Deny-All for Clients)
+-- Table audit_logs has RLS enabled with NO policies granted to anon or authenticated.
+-- Direct client INSERT, UPDATE, DELETE on match_results, player_statistics,
+-- leaderboards, rewards, game_rooms, game_matches, and match_players are DENIED.
+-- Only the trusted backend service_role possesses full data mutation authority.
+-- ------------------------------------------------------------------------------
+

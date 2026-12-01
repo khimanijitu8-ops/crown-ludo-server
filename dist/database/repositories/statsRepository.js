@@ -2,8 +2,15 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.statsRepository = exports.StatsRepository = void 0;
 const db_1 = require("../db");
+const config_1 = require("../../config");
 class StatsRepository {
+    ensurePersistenceReady() {
+        if (config_1.config.isProduction && db_1.db.getIsFallback()) {
+            throw new Error('DATABASE_UNAVAILABLE: Cannot perform stats repository operations in production with in-memory fallback.');
+        }
+    }
     async getByUserId(userId) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             let stats = db_1.db.memoryStats.get(userId);
             if (!stats) {
@@ -49,6 +56,7 @@ class StatsRepository {
         };
     }
     async recordMatchResult(userId, isWin, captured = 0, lost = 0) {
+        this.ensurePersistenceReady();
         const stats = await this.getByUserId(userId);
         const total_games = stats.total_games + 1;
         const total_wins = stats.total_wins + (isWin ? 1 : 0);
@@ -99,6 +107,7 @@ class StatsRepository {
         };
     }
     async getLeaderboard(limit = 20) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             const all = Array.from(db_1.db.memoryStats.values()).sort((a, b) => b.total_wins - a.total_wins).slice(0, limit);
             return all.map((s, idx) => ({

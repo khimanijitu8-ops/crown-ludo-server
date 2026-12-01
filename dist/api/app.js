@@ -48,6 +48,16 @@ function createExpressApp() {
     app.use('/api/rooms', matchmakingRoutes_1.roomRoutes);
     app.use('/api/leaderboard', leaderboardRoutes_1.leaderboardRoutes);
     app.use('/api/admin', adminRoutes_1.adminRoutes);
+    // Stage 6.4: Single-Port Multiplayer Engine Configuration & Matchmaker Bridge
+    app.get('/api/config/multiplayer-mode', (req, res) => {
+        res.json({
+            activeEngine: process.env.MULTIPLAYER_ENGINE || 'LEGACY_WS',
+            fallbackEngine: 'LEGACY_WS',
+            singlePort: true,
+            colyseusAvailable: process.env.MULTIPLAYER_ENGINE === 'COLYSEUS',
+            timestamp: Date.now(),
+        });
+    });
     // Global 404 handler
     app.use((req, res) => {
         res.status(404).json({ error: 'NOT_FOUND', message: `Route ${req.method} ${req.url} does not exist.` });

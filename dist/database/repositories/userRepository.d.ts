@@ -9,6 +9,7 @@ export interface UserEntity {
     updated_at: Date;
 }
 export declare class UserRepository {
+    private ensurePersistenceReady;
     findById(id: string): Promise<UserEntity | null>;
     findByUsername(username: string): Promise<UserEntity | null>;
     findByEmail(email: string): Promise<UserEntity | null>;

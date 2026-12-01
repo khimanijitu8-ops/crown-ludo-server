@@ -18,7 +18,7 @@ playerRoutes.get('/profile', expressAuthMiddleware, async (req: AuthenticatedReq
   let profile = await profileRepository.getByUserId(userId);
 
   if (!profile) {
-    profile = await profileRepository.upsert({
+    profile = await profileRepository.createProfile({
       user_id: userId,
       display_name: req.user!.username || 'Player',
     });
@@ -35,8 +35,7 @@ playerRoutes.put('/profile', expressAuthMiddleware, async (req: AuthenticatedReq
   }
 
   const userId = req.user!.id;
-  const updated = await profileRepository.upsert({
-    user_id: userId,
+  const updated = await profileRepository.updateMetadata(userId, {
     display_name: parse.data.displayName || req.user!.username || 'Player',
     avatar_id: parse.data.avatarId,
     avatar_emoji: parse.data.avatarEmoji,

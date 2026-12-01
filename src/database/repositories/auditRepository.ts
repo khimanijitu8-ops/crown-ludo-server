@@ -1,6 +1,13 @@
 import { db } from '../db';
+import { config } from '../../config';
 
 export class AuditRepository {
+  private ensurePersistenceReady(): void {
+    if (config.isProduction && db.getIsFallback()) {
+      throw new Error('DATABASE_UNAVAILABLE: Cannot perform audit repository operations in production with in-memory fallback.');
+    }
+  }
+
   public async log(data: {
     user_id?: string;
     action: string;
@@ -8,6 +15,7 @@ export class AuditRepository {
     user_agent?: string;
     metadata?: any;
   }): Promise<void> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       db.memoryAuditLogs.push({
         ...data,

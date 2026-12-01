@@ -2,8 +2,15 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.auditRepository = exports.AuditRepository = void 0;
 const db_1 = require("../db");
+const config_1 = require("../../config");
 class AuditRepository {
+    ensurePersistenceReady() {
+        if (config_1.config.isProduction && db_1.db.getIsFallback()) {
+            throw new Error('DATABASE_UNAVAILABLE: Cannot perform audit repository operations in production with in-memory fallback.');
+        }
+    }
     async log(data) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             db_1.db.memoryAuditLogs.push({
                 ...data,

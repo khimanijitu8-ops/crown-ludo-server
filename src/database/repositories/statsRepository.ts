@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { config } from '../../config';
 
 export interface PlayerStatsEntity {
   user_id: string;
@@ -14,7 +15,14 @@ export interface PlayerStatsEntity {
 }
 
 export class StatsRepository {
+  private ensurePersistenceReady(): void {
+    if (config.isProduction && db.getIsFallback()) {
+      throw new Error('DATABASE_UNAVAILABLE: Cannot perform stats repository operations in production with in-memory fallback.');
+    }
+  }
+
   public async getByUserId(userId: string): Promise<PlayerStatsEntity> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       let stats = db.memoryStats.get(userId);
       if (!stats) {
@@ -66,6 +74,7 @@ export class StatsRepository {
   }
 
   public async recordMatchResult(userId: string, isWin: boolean, captured: number = 0, lost: number = 0): Promise<PlayerStatsEntity> {
+    this.ensurePersistenceReady();
     const stats = await this.getByUserId(userId);
     const total_games = stats.total_games + 1;
     const total_wins = stats.total_wins + (isWin ? 1 : 0);
@@ -127,6 +136,7 @@ export class StatsRepository {
   }
 
   public async getLeaderboard(limit: number = 20): Promise<any[]> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       const all = Array.from(db.memoryStats.values()).sort((a, b) => b.total_wins - a.total_wins).slice(0, limit);
       return all.map((s, idx) => ({

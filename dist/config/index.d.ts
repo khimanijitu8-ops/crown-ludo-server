@@ -19,5 +19,8 @@ export interface ServerConfig {
     idleAuthTimeoutMs: number;
     logEnabled: boolean;
     adminApiKey: string;
+    dbPoolMax: number;
+    dbIdleTimeoutMs: number;
+    dbConnectionTimeoutMs: number;
 }
 export declare const config: ServerConfig;

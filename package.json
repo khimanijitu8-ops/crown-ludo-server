@@ -4,14 +4,21 @@
   "description": "Production-Ready Authoritative Backend for Crown Ludo 3D",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc && node -e \"require('fs').copyFileSync('src/database/schema.sql', 'dist/database/schema.sql')\"",
+    "build": "tsc && node -e \"const fs=require('fs'); fs.copyFileSync('src/database/schema.sql', 'dist/database/schema.sql'); fs.cpSync('src/database/migrations', 'dist/database/migrations', {recursive: true, force: true});\"",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "migrate": "ts-node src/database/migrate.ts",
-    "test": "node --test tests/**/*.test.js"
+    "test": "node --test --test-concurrency=1 tests/**/*.test.js",
+    "colyseus:start": "node dist/colyseus/index.js",
+    "test:colyseus": "node --test --test-concurrency=1 tests/colyseus_stage2.test.js tests/colyseus_stage3.test.js",
+    "test:postgres": "node dist/database/runTestIntegration.js"
   },
   "dependencies": {
+    "@colyseus/schema": "5.0.48",
+    "@colyseus/sdk": "0.18.10",
+    "@colyseus/ws-transport": "0.18.5",
     "bcryptjs": "^2.4.3",
+    "colyseus": "0.18.12",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

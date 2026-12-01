@@ -1,6 +1,7 @@
 import { PlayerColor } from './types';
 
-export const SAFE_INDICES = [1, 9, 14, 22, 27, 35, 40, 48];
+export const SAFE_INDICES = new Set<number>([1, 9, 14, 22, 27, 35, 40, 48]);
+export const SAFE_INDICES_ARRAY = [1, 9, 14, 22, 27, 35, 40, 48];
 
 export const COLOR_START_INDEX: Record<PlayerColor, number> = {
   red: 1,

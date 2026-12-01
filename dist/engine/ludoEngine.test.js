@@ -50,7 +50,7 @@ const legalMovesOn6 = (0, ludoEngine_1.getLegalMoves)(blueP, 6);
 assert(legalMovesOn6.length === 4, 'Rolling a 6 makes all 4 yard tokens legal to deploy');
 const legalMovesOn5 = (0, ludoEngine_1.getLegalMoves)(blueP, 5);
 assert(legalMovesOn5.length === 0, 'Rolling a 5 with all tokens in yard yields 0 legal moves');
-// TEST 5: Anti-Frustration Rule - 3rd Consecutive 6 is Strictly Clamped to 1..5
+// TEST 5: Authentic Ludo Rule - 3rd Consecutive 6 Forfeits Turn and Advances to Next Player
 const playerWithTrackToken = {
     ...blueP,
     tokens: [
@@ -58,12 +58,12 @@ const playerWithTrackToken = {
         ...blueP.tokens.slice(1),
     ],
 };
-let rollState = { ...match2P, players: [playerWithTrackToken, match2P.players[1]], consecutiveSixes: 2 };
+let rollState = { ...match2P, players: [playerWithTrackToken, match2P.players[1]], consecutiveSixes: 2, activePlayerIndex: 0 };
 const rollResult = (0, ludoEngine_1.handleDiceRoll)(rollState, 6);
-assert(rollResult.nextState.diceValue !== null &&
-    rollResult.nextState.diceValue >= 1 &&
-    rollResult.nextState.diceValue <= 5, 'Anti-frustration: 3rd consecutive 6 is automatically converted to 1..5');
-assert(rollResult.penaltyApplied === false, 'Penalty is never applied because 3rd six is prevented');
+assert(rollResult.penaltyApplied === true, 'Penalty is applied for 3rd consecutive six');
+assert(rollResult.nextState.consecutiveSixes === 0, 'consecutiveSixes reset to 0 after forfeiture');
+assert(rollResult.nextState.activePlayerIndex === 1, 'Turn immediately advances to next player (1) on 3rd consecutive six forfeiture');
+assert(rollResult.legalMoves.length === 0, 'Zero legal moves on 3rd consecutive six forfeiture');
 // TEST 6: No Valid Moves -> Auto Pass Turn (Even on 6 if all tokens overshoot)
 const stuckTokenPlayer = {
     ...blueP,

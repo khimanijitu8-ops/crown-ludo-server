@@ -4,10 +4,12 @@ import { roomManager } from '../rooms/roomManager';
 import { matchmaker } from '../matchmaking/matchmaker';
 import { WebSocketMessageHandlers, ExtendedWebSocket } from './messageHandlers';
 import { config } from '../config';
+import { defensiveRateLimiter } from './rateLimiter';
 
 export class GameWebSocketServer {
   public wss: WebSocket.Server;
   private heartbeatInterval: NodeJS.Timeout | null = null;
+  private static connectionGenCounter: number = 0;
 
   constructor() {
     this.wss = new WebSocket.Server({ noServer: true, maxPayload: 16 * 1024 });
@@ -37,6 +39,13 @@ export class GameWebSocketServer {
       }
     }
 
+    // Layer 1: Defensive Pre-Auth IP admission check
+    if (!defensiveRateLimiter.checkIpAdmission(clientIp)) {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     // IP connection throttling
     if (!roomManager.canIpConnect(clientIp)) {
       socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
@@ -52,6 +61,7 @@ export class GameWebSocketServer {
   private handleConnection(ws: ExtendedWebSocket, req: http.IncomingMessage): void {
     const clientIp = this.getClientIp(req);
     ws.clientIp = clientIp;
+    ws.connectionGen = ++GameWebSocketServer.connectionGenCounter;
     roomManager.trackIp(clientIp);
 
     // Idle authentication timeout for unauthenticated sockets when auth is required
@@ -89,14 +99,18 @@ export class GameWebSocketServer {
       roomManager.untrackIp(ws.clientIp);
     }
 
-    // Remove from matchmaking queues
-    matchmaker.dequeue(ws);
+    // Remove from matchmaking queues safely by socket and authPlayerId
+    matchmaker.dequeue(ws, ws.authPlayerId);
 
     // Check if socket was in an active room
     const room = roomManager.findRoomBySocket(ws);
     if (room) {
       const client = room.getClientBySocket(ws);
       if (client) {
+        // Stale socket close check: if client has been reassigned to a newer socket, do not trigger room teardown
+        if (client.ws !== ws) {
+          return;
+        }
         if (room.lifecycleState === 'LOBBY_WAITING') {
           room.clients.delete(client.playerId);
           room.broadcast('PLAYER_LEFT', { playerId: client.playerId, name: client.name, stateSeq: room.nextSeq() });
@@ -111,11 +125,7 @@ export class GameWebSocketServer {
   }
 
   private getClientIp(req: http.IncomingMessage): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string') {
-      return forwarded.split(',')[0].trim();
-    }
-    return req.socket.remoteAddress || '127.0.0.1';
+    return defensiveRateLimiter.resolveClientIp(req);
   }
 
   private sweepHeartbeats(): void {
@@ -149,6 +159,7 @@ export class GameWebSocketServer {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;
     }
+    defensiveRateLimiter.destroy();
     this.broadcastShutdown();
     this.wss.close();
   }

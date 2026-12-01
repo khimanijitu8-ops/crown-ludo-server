@@ -11,6 +11,7 @@ export interface PlayerStatsEntity {
     updated_at: Date;
 }
 export declare class StatsRepository {
+    private ensurePersistenceReady;
     getByUserId(userId: string): Promise<PlayerStatsEntity>;
     recordMatchResult(userId: string, isWin: boolean, captured?: number, lost?: number): Promise<PlayerStatsEntity>;
     getLeaderboard(limit?: number): Promise<any[]>;

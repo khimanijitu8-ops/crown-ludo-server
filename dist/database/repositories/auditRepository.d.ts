@@ -1,4 +1,5 @@
 export declare class AuditRepository {
+    private ensurePersistenceReady;
     log(data: {
         user_id?: string;
         action: string;

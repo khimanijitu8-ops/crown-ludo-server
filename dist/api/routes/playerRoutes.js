@@ -17,7 +17,7 @@ exports.playerRoutes.get('/profile', authMiddleware_1.expressAuthMiddleware, asy
     const userId = req.user.id;
     let profile = await profileRepository_1.profileRepository.getByUserId(userId);
     if (!profile) {
-        profile = await profileRepository_1.profileRepository.upsert({
+        profile = await profileRepository_1.profileRepository.createProfile({
             user_id: userId,
             display_name: req.user.username || 'Player',
         });
@@ -31,8 +31,7 @@ exports.playerRoutes.put('/profile', authMiddleware_1.expressAuthMiddleware, asy
         return;
     }
     const userId = req.user.id;
-    const updated = await profileRepository_1.profileRepository.upsert({
-        user_id: userId,
+    const updated = await profileRepository_1.profileRepository.updateMetadata(userId, {
         display_name: parse.data.displayName || req.user.username || 'Player',
         avatar_id: parse.data.avatarId,
         avatar_emoji: parse.data.avatarEmoji,

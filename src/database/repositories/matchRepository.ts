@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { config } from '../../config';
 import crypto from 'crypto';
 
 export interface GameRoomEntity {
@@ -24,6 +25,12 @@ export interface GameMatchEntity {
 }
 
 export class MatchRepository {
+  private ensurePersistenceReady(): void {
+    if (config.isProduction && db.getIsFallback()) {
+      throw new Error('DATABASE_UNAVAILABLE: Cannot perform match repository operations in production with in-memory fallback.');
+    }
+  }
+
   public async createRoom(data: {
     id?: string;
     room_code: string;
@@ -31,6 +38,7 @@ export class MatchRepository {
     player_count?: number;
     is_private?: boolean;
   }): Promise<GameRoomEntity> {
+    this.ensurePersistenceReady();
     const id = data.id || `rm_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const room: GameRoomEntity = {
       id,
@@ -58,6 +66,7 @@ export class MatchRepository {
   }
 
   public async updateRoomStatus(roomId: string, status: GameRoomEntity['status']): Promise<void> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       const room = db.memoryRooms.get(roomId);
       if (room) {
@@ -81,6 +90,7 @@ export class MatchRepository {
     player_count: number;
     players: { user_id?: string; player_color: string; seat_index: number; is_bot?: boolean }[];
   }): Promise<GameMatchEntity> {
+    this.ensurePersistenceReady();
     const id = data.id || `match_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const match: GameMatchEntity = {
       id,
@@ -126,6 +136,7 @@ export class MatchRepository {
     duration_seconds?: number;
     rankings?: { user_id?: string; player_color: string; finish_rank: number }[];
   }): Promise<void> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       const match = db.memoryMatches.get(data.match_id);
       if (match) {
@@ -171,6 +182,7 @@ export class MatchRepository {
   }
 
   public async getPlayerMatches(userId: string, limit: number = 20): Promise<any[]> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       return Array.from(db.memoryMatches.values()).slice(-limit);
     }

@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { config } from '../../config';
 import crypto from 'crypto';
 
 export interface PlayerSessionEntity {
@@ -14,6 +15,12 @@ export interface PlayerSessionEntity {
 }
 
 export class SessionRepository {
+  private ensurePersistenceReady(): void {
+    if (config.isProduction && db.getIsFallback()) {
+      throw new Error('DATABASE_UNAVAILABLE: Cannot perform session repository operations in production with in-memory fallback.');
+    }
+  }
+
   public async createSession(data: {
     user_id: string;
     refreshToken: string;
@@ -22,6 +29,7 @@ export class SessionRepository {
     user_agent?: string;
     expires_at: Date;
   }): Promise<PlayerSessionEntity> {
+    this.ensurePersistenceReady();
     const id = `sess_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const hash = crypto.createHash('sha256').update(data.refreshToken).digest('hex');
 
@@ -52,6 +60,7 @@ export class SessionRepository {
   }
 
   public async findByRefreshToken(refreshToken: string): Promise<PlayerSessionEntity | null> {
+    this.ensurePersistenceReady();
     const hash = crypto.createHash('sha256').update(refreshToken).digest('hex');
 
     if (db.getIsFallback()) {
@@ -70,6 +79,7 @@ export class SessionRepository {
   }
 
   public async revokeByRefreshToken(refreshToken: string): Promise<void> {
+    this.ensurePersistenceReady();
     const hash = crypto.createHash('sha256').update(refreshToken).digest('hex');
 
     if (db.getIsFallback()) {
@@ -84,6 +94,7 @@ export class SessionRepository {
   }
 
   public async revokeAllForUser(userId: string): Promise<void> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       for (const sess of db.memorySessions.values()) {
         if (sess.user_id === userId) {

@@ -55,7 +55,7 @@ exports.authRoutes.post('/register', async (req, res) => {
         password_hash: passwordHash,
         is_guest: false,
     });
-    const profile = await profileRepository_1.profileRepository.upsert({
+    const profile = await profileRepository_1.profileRepository.createProfile({
         user_id: user.id,
         display_name: displayName || username,
         avatar_id: 'avatar_1',
@@ -132,7 +132,7 @@ exports.authRoutes.post('/guest', async (req, res) => {
         username: guestId,
         is_guest: true,
     });
-    const profile = await profileRepository_1.profileRepository.upsert({
+    const profile = await profileRepository_1.profileRepository.createProfile({
         user_id: user.id,
         display_name: guestName,
         avatar_id: 'avatar_1',

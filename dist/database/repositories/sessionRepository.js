@@ -5,9 +5,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sessionRepository = exports.SessionRepository = void 0;
 const db_1 = require("../db");
+const config_1 = require("../../config");
 const crypto_1 = __importDefault(require("crypto"));
 class SessionRepository {
+    ensurePersistenceReady() {
+        if (config_1.config.isProduction && db_1.db.getIsFallback()) {
+            throw new Error('DATABASE_UNAVAILABLE: Cannot perform session repository operations in production with in-memory fallback.');
+        }
+    }
     async createSession(data) {
+        this.ensurePersistenceReady();
         const id = `sess_${Date.now()}_${crypto_1.default.randomBytes(4).toString('hex')}`;
         const hash = crypto_1.default.createHash('sha256').update(data.refreshToken).digest('hex');
         const session = {
@@ -31,6 +38,7 @@ class SessionRepository {
         return res.rows[0];
     }
     async findByRefreshToken(refreshToken) {
+        this.ensurePersistenceReady();
         const hash = crypto_1.default.createHash('sha256').update(refreshToken).digest('hex');
         if (db_1.db.getIsFallback()) {
             const sess = db_1.db.memorySessions.get(hash);
@@ -43,6 +51,7 @@ class SessionRepository {
         return res.rows[0] || null;
     }
     async revokeByRefreshToken(refreshToken) {
+        this.ensurePersistenceReady();
         const hash = crypto_1.default.createHash('sha256').update(refreshToken).digest('hex');
         if (db_1.db.getIsFallback()) {
             const sess = db_1.db.memorySessions.get(hash);
@@ -54,6 +63,7 @@ class SessionRepository {
         await db_1.db.query('UPDATE player_sessions SET revoked_at = NOW() WHERE refresh_token_hash = $1', [hash]);
     }
     async revokeAllForUser(userId) {
+        this.ensurePersistenceReady();
         if (db_1.db.getIsFallback()) {
             for (const sess of db_1.db.memorySessions.values()) {
                 if (sess.user_id === userId) {

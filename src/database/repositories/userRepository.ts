@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { config } from '../../config';
 import crypto from 'crypto';
 
 export interface UserEntity {
@@ -13,7 +14,14 @@ export interface UserEntity {
 }
 
 export class UserRepository {
+  private ensurePersistenceReady(): void {
+    if (config.isProduction && db.getIsFallback()) {
+      throw new Error('DATABASE_UNAVAILABLE: Cannot perform user repository operations in production with in-memory fallback.');
+    }
+  }
+
   public async findById(id: string): Promise<UserEntity | null> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       return db.memoryUsers.get(id) || null;
     }
@@ -22,6 +30,7 @@ export class UserRepository {
   }
 
   public async findByUsername(username: string): Promise<UserEntity | null> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       for (const user of db.memoryUsers.values()) {
         if (user.username.toLowerCase() === username.toLowerCase()) return user;
@@ -33,6 +42,7 @@ export class UserRepository {
   }
 
   public async findByEmail(email: string): Promise<UserEntity | null> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       for (const user of db.memoryUsers.values()) {
         if (user.email && user.email.toLowerCase() === email.toLowerCase()) return user;
@@ -50,6 +60,7 @@ export class UserRepository {
     password_hash?: string;
     is_guest?: boolean;
   }): Promise<UserEntity> {
+    this.ensurePersistenceReady();
     const id = data.id || `u_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const user: UserEntity = {
       id,
@@ -77,6 +88,7 @@ export class UserRepository {
   }
 
   public async updateStatus(id: string, status: UserEntity['status']): Promise<void> {
+    this.ensurePersistenceReady();
     if (db.getIsFallback()) {
       const u = db.memoryUsers.get(id);
       if (u) {

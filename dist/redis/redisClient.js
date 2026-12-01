@@ -7,17 +7,17 @@ exports.redis = void 0;
 const ioredis_1 = __importDefault(require("ioredis"));
 const config_1 = require("../config");
 class RedisManager {
-    client = null;
-    pubClient = null;
-    subClient = null;
-    isConnected = false;
-    isFallback = false;
-    // In-Memory Storage Fallback
-    memoryStore = new Map();
-    memorySets = new Map();
-    memoryLists = new Map();
-    memorySubscribers = new Map();
     constructor() {
+        this.client = null;
+        this.pubClient = null;
+        this.subClient = null;
+        this.isConnected = false;
+        this.isFallback = false;
+        // In-Memory Storage Fallback
+        this.memoryStore = new Map();
+        this.memorySets = new Map();
+        this.memoryLists = new Map();
+        this.memorySubscribers = new Map();
         if (config_1.config.redisUrl) {
             try {
                 this.client = new ioredis_1.default(config_1.config.redisUrl, {

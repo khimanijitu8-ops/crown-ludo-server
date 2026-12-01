@@ -19,6 +19,7 @@ export interface GameMatchEntity {
     duration_seconds: number;
 }
 export declare class MatchRepository {
+    private ensurePersistenceReady;
     createRoom(data: {
         id?: string;
         room_code: string;

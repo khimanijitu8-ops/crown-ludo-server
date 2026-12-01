@@ -9,10 +9,11 @@ const roomManager_1 = require("../rooms/roomManager");
 const matchmaker_1 = require("../matchmaking/matchmaker");
 const messageHandlers_1 = require("./messageHandlers");
 const config_1 = require("../config");
+const rateLimiter_1 = require("./rateLimiter");
 class GameWebSocketServer {
-    wss;
-    heartbeatInterval = null;
+    static { this.connectionGenCounter = 0; }
     constructor() {
+        this.heartbeatInterval = null;
         this.wss = new ws_1.default.Server({ noServer: true, maxPayload: 16 * 1024 });
         this.wss.on('connection', (ws, req) => {
             this.handleConnection(ws, req);
@@ -33,6 +34,12 @@ class GameWebSocketServer {
                 return;
             }
         }
+        // Layer 1: Defensive Pre-Auth IP admission check
+        if (!rateLimiter_1.defensiveRateLimiter.checkIpAdmission(clientIp)) {
+            socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+            socket.destroy();
+            return;
+        }
         // IP connection throttling
         if (!roomManager_1.roomManager.canIpConnect(clientIp)) {
             socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
@@ -46,6 +53,7 @@ class GameWebSocketServer {
     handleConnection(ws, req) {
         const clientIp = this.getClientIp(req);
         ws.clientIp = clientIp;
+        ws.connectionGen = ++GameWebSocketServer.connectionGenCounter;
         roomManager_1.roomManager.trackIp(clientIp);
         // Idle authentication timeout for unauthenticated sockets when auth is required
         if (config_1.config.authRequired || config_1.config.isProduction) {
@@ -78,13 +86,17 @@ class GameWebSocketServer {
         if (ws.clientIp) {
             roomManager_1.roomManager.untrackIp(ws.clientIp);
         }
-        // Remove from matchmaking queues
-        matchmaker_1.matchmaker.dequeue(ws);
+        // Remove from matchmaking queues safely by socket and authPlayerId
+        matchmaker_1.matchmaker.dequeue(ws, ws.authPlayerId);
         // Check if socket was in an active room
         const room = roomManager_1.roomManager.findRoomBySocket(ws);
         if (room) {
             const client = room.getClientBySocket(ws);
             if (client) {
+                // Stale socket close check: if client has been reassigned to a newer socket, do not trigger room teardown
+                if (client.ws !== ws) {
+                    return;
+                }
                 if (room.lifecycleState === 'LOBBY_WAITING') {
                     room.clients.delete(client.playerId);
                     room.broadcast('PLAYER_LEFT', { playerId: client.playerId, name: client.name, stateSeq: room.nextSeq() });
@@ -99,11 +111,7 @@ class GameWebSocketServer {
         }
     }
     getClientIp(req) {
-        const forwarded = req.headers['x-forwarded-for'];
-        if (typeof forwarded === 'string') {
-            return forwarded.split(',')[0].trim();
-        }
-        return req.socket.remoteAddress || '127.0.0.1';
+        return rateLimiter_1.defensiveRateLimiter.resolveClientIp(req);
     }
     sweepHeartbeats() {
         // Ping all clients; drop stale ones
@@ -136,6 +144,7 @@ class GameWebSocketServer {
             clearInterval(this.heartbeatInterval);
             this.heartbeatInterval = null;
         }
+        rateLimiter_1.defensiveRateLimiter.destroy();
         this.broadcastShutdown();
         this.wss.close();
     }

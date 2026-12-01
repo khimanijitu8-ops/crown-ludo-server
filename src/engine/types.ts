@@ -21,11 +21,14 @@ export interface Token {
   stepCount: number;  // 0 (Yard), 1 (Start), 52-56 (Home Column), 57 (Finished)
 }
 
+export type BotDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Expert';
+
 export interface Player {
   id: number | string;
   name: string;
   color: PlayerColor;
   isBot: boolean;
+  botDifficulty?: BotDifficulty;
   isFinished: boolean;
   hasFinished?: boolean;
   finishRank?: number;
@@ -34,7 +37,7 @@ export interface Player {
   avatarId?: string;
 }
 
-export type TurnPhase = 'rolling' | 'moving' | 'bot_thinking' | 'game_over';
+export type TurnPhase = 'rolling' | 'moving' | 'bot_thinking' | 'turn_transitioning' | 'game_over';
 
 export interface GameState {
   mode: GameMode;

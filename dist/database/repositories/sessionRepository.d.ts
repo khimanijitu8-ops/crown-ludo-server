@@ -10,6 +10,7 @@ export interface PlayerSessionEntity {
     revoked_at?: Date | null;
 }
 export declare class SessionRepository {
+    private ensurePersistenceReady;
     createSession(data: {
         user_id: string;
         refreshToken: string;
