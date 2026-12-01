@@ -50,7 +50,6 @@ class GameRoom {
         this.clients = new Map(); // keyed by playerId
         this.pendingRoll = null;
         this.turnTimer = null;
-        this.graceTimer = null;
         this.botTimer = null;
         this.turnDurationMs = config_1.config.turnTimeoutMs;
         this.gracePeriodMs = config_1.config.gracePeriodMs;
@@ -429,9 +428,31 @@ class GameRoom {
         this.checkAndScheduleBotTurn();
         return moveResult;
     }
+    clearClientGraceTimer(client) {
+        client.graceTimerSeq = (client.graceTimerSeq || 0) + 1;
+        if (client.graceTimer) {
+            clearTimeout(client.graceTimer);
+            client.graceTimer = null;
+        }
+    }
+    hasAnyDisconnectedHuman() {
+        for (const c of this.clients.values()) {
+            if (!c.isBot && c.isDisconnected) {
+                return true;
+            }
+        }
+        return false;
+    }
     handleDisconnect(client) {
+        if (client.isBot ||
+            client.isDisconnected ||
+            this.lifecycleState === 'FINISHED' ||
+            this.lifecycleState === 'LOBBY_WAITING') {
+            return;
+        }
         client.isDisconnected = true;
         client.disconnectedAt = Date.now();
+        this.clearClientGraceTimer(client);
         this.broadcast('PLAYER_DISCONNECTED_GRACE', {
             playerId: client.playerId,
             name: client.name,
@@ -442,53 +463,73 @@ class GameRoom {
         if (this.lifecycleState === 'ACTIVE_MATCH') {
             this.lifecycleState = 'PLAYER_DISCONNECTED_GRACE';
             this.pauseTurnTimer();
-            this.graceTimer = setTimeout(() => {
-                this.handleGracePeriodExpiration(client);
+        }
+        if (this.lifecycleState === 'PLAYER_DISCONNECTED_GRACE') {
+            const seq = (client.graceTimerSeq = (client.graceTimerSeq || 0) + 1);
+            client.graceTimer = setTimeout(() => {
+                this.handleGracePeriodExpiration(client, seq);
             }, this.gracePeriodMs);
+            if (typeof client.graceTimer.unref === 'function') {
+                client.graceTimer.unref();
+            }
         }
     }
-    handleGracePeriodExpiration(client) {
-        if (!client.isDisconnected)
+    handleGracePeriodExpiration(client, expectedSeq) {
+        if (this.lifecycleState === 'FINISHED' || !client.isDisconnected)
             return;
-        // Convert disconnected player to bot
+        if (expectedSeq !== undefined && client.graceTimerSeq !== expectedSeq)
+            return;
+        this.clearClientGraceTimer(client);
+        client.isDisconnected = false;
+        client.isBot = true;
+        const baseName = client.name.endsWith(' (Bot)') ? client.name : `${client.name} (Bot)`;
+        client.name = baseName;
+        // Convert only this disconnected player to bot
         if (this.serverGameState) {
             const p = this.serverGameState.players.find((pl) => pl.color === client.playerColor);
             if (p) {
                 p.isBot = true;
-                p.name = `${client.name} (Bot)`;
+                p.name = baseName;
             }
         }
-        // Invalidate server-side credentials permanently
+        // Invalidate server-side credentials permanently for this player only
         client.reconnectToken = null;
         client.previousToken = null;
         client.previousExpiresAt = null;
         client.sessionNonce = null;
         client.previousUsed = true;
-        this.isTurnTimerPaused = false;
-        this.turnTimerRemainingMs = null;
-        this.lifecycleState = 'ACTIVE_MATCH';
         this.broadcast('PLAYER_LEFT_PERMANENT', {
             playerId: client.playerId,
             playerColor: client.playerColor,
             convertedToBot: true,
             stateSeq: this.nextSeq(),
         });
-        // Check if it's currently the disconnected player's turn to schedule bot action
-        if (this.serverGameState?.players[this.serverGameState.activePlayerIndex]?.color === client.playerColor) {
-            this.checkAndScheduleBotTurn();
+        if (this.hasAnyDisconnectedHuman()) {
+            // Keep PLAYER_DISCONNECTED_GRACE and paused turn timer while another human remains disconnected
+            this.lifecycleState = 'PLAYER_DISCONNECTED_GRACE';
+            return;
+        }
+        this.lifecycleState = 'ACTIVE_MATCH';
+        if (this.isTurnTimerPaused && this.turnTimerRemainingMs !== null) {
+            this.resumeTurnTimer();
         }
         else {
+            this.isTurnTimerPaused = false;
+            this.turnTimerRemainingMs = null;
             this.startTurnTimer();
+            this.checkAndScheduleBotTurn();
         }
     }
     handleLeaveRoom(client) {
+        this.clearClientGraceTimer(client);
+        client.isDisconnected = false;
         client.reconnectToken = null;
         client.previousToken = null;
         client.previousExpiresAt = null;
         client.sessionNonce = null;
         client.previousUsed = true;
         client.isBot = true;
-        client.name = `${client.name} (Bot)`;
+        client.name = client.name.endsWith(' (Bot)') ? client.name : `${client.name} (Bot)`;
         if (this.serverGameState) {
             const p = this.serverGameState.players.find((pl) => pl.color === client.playerColor);
             if (p) {
@@ -503,7 +544,24 @@ class GameRoom {
             convertedToBot: true,
             stateSeq: seq,
         });
-        if (this.serverGameState?.players[this.serverGameState.activePlayerIndex]?.color === client.playerColor) {
+        if (this.lifecycleState === 'FINISHED')
+            return;
+        if (this.hasAnyDisconnectedHuman()) {
+            this.lifecycleState = 'PLAYER_DISCONNECTED_GRACE';
+            return;
+        }
+        if (this.lifecycleState === 'PLAYER_DISCONNECTED_GRACE') {
+            this.lifecycleState = 'ACTIVE_MATCH';
+            if (this.isTurnTimerPaused && this.turnTimerRemainingMs !== null) {
+                this.resumeTurnTimer();
+            }
+            else {
+                this.startTurnTimer();
+                this.checkAndScheduleBotTurn();
+            }
+        }
+        else if (this.lifecycleState === 'ACTIVE_MATCH' &&
+            this.serverGameState?.players[this.serverGameState.activePlayerIndex]?.color === client.playerColor) {
             this.checkAndScheduleBotTurn();
         }
     }
@@ -533,10 +591,7 @@ class GameRoom {
         client.previousUsed = isPreviousToken ? true : false;
         client.reconnectToken = newToken;
         client.sessionNonce = crypto_1.default.randomBytes(24).toString('hex');
-        if (this.graceTimer) {
-            clearTimeout(this.graceTimer);
-            this.graceTimer = null;
-        }
+        this.clearClientGraceTimer(client);
         if (this.serverGameState) {
             const p = this.serverGameState.players.find((pl) => pl.color === client.playerColor);
             if (p) {
@@ -544,13 +599,20 @@ class GameRoom {
                 p.name = client.name;
             }
         }
-        this.lifecycleState = 'ACTIVE_MATCH';
-        this.resumeTurnTimer();
+        if (this.hasAnyDisconnectedHuman()) {
+            this.lifecycleState = 'PLAYER_DISCONNECTED_GRACE';
+        }
+        else {
+            this.lifecycleState = 'ACTIVE_MATCH';
+            this.resumeTurnTimer();
+        }
         const seq = this.nextSeq();
-        // Calculate actual remaining milliseconds from the active turn timer
+        // Calculate actual remaining milliseconds from the active turn timer (or preserved paused duration)
         const elapsedTurnMs = this.turnStartTime ? Math.max(0, Date.now() - this.turnStartTime) : 0;
         const totalTurnMs = this.activeTurnDurationMs || this.turnDurationMs;
-        const remainingTurnTimeMs = Math.max(0, totalTurnMs - elapsedTurnMs);
+        const remainingTurnTimeMs = this.isTurnTimerPaused && this.turnTimerRemainingMs !== null
+            ? this.turnTimerRemainingMs
+            : Math.max(0, totalTurnMs - elapsedTurnMs);
         const activeIndex = this.serverGameState?.activePlayerIndex ?? 0;
         const activePlayer = this.serverGameState?.players[activeIndex];
         const activeColor = activePlayer?.color || 'blue';
@@ -596,9 +658,8 @@ class GameRoom {
     closeRoom() {
         this.clearTurnTimer();
         this.clearBotTimer();
-        if (this.graceTimer) {
-            clearTimeout(this.graceTimer);
-            this.graceTimer = null;
+        for (const client of this.clients.values()) {
+            this.clearClientGraceTimer(client);
         }
         this.lifecycleState = 'FINISHED';
     }

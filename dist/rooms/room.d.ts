@@ -14,6 +14,8 @@ export interface RoomClient {
     connectionGen?: number;
     isDisconnected: boolean;
     disconnectedAt?: number;
+    graceTimer?: NodeJS.Timeout | null;
+    graceTimerSeq?: number;
     lastPing: number;
     isBot?: boolean;
 }
@@ -33,7 +35,6 @@ export declare class GameRoom {
         rolledAt: number;
     } | null;
     turnTimer: NodeJS.Timeout | null;
-    graceTimer: NodeJS.Timeout | null;
     botTimer: NodeJS.Timeout | null;
     turnDurationMs: number;
     gracePeriodMs: number;
@@ -68,8 +69,10 @@ export declare class GameRoom {
         legalMoves: number[];
     } | null;
     executeMoveAuthoritative(tokenId: number, isAuto?: boolean): MoveResult | null;
+    private clearClientGraceTimer;
+    private hasAnyDisconnectedHuman;
     handleDisconnect(client: RoomClient): void;
-    handleGracePeriodExpiration(client: RoomClient): void;
+    handleGracePeriodExpiration(client: RoomClient, expectedSeq?: number): void;
     handleLeaveRoom(client: RoomClient): void;
     acknowledgeReconnect(client: RoomClient, token: string): boolean;
     handleReconnect(ws: WebSocket, client: RoomClient, isPreviousToken?: boolean): void;
